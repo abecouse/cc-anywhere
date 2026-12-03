@@ -701,15 +701,28 @@ def main():
         except OSError:
             print("capture already running, skipping")
             return
-        cc = capture_sessions()
+        # Each step runs independently: one unreadable transcript in one
+        # provider must not stop the others from running. The Stop hook
+        # runs this async, so a crash here is otherwise silent.
+        def _step(label, fn, empty):
+            try:
+                return fn()
+            except Exception as e:
+                print(f"{label:<12} FAILED: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+                return empty
+
+        empty = {"new_sessions": 0, "new_messages": 0,
+                 "projects_scanned": 0, "files_scanned": 0}
+        cc = _step("Claude Code:", capture_sessions, empty)
         print(f"Claude Code: {cc['new_sessions']} new sessions, "
               f"{cc['new_messages']} new messages "
               f"({cc['projects_scanned']} projects scanned)")
-        cx = capture_codex_sessions()
+        cx = _step("Codex:", capture_codex_sessions, empty)
         print(f"Codex:       {cx['new_sessions']} new sessions, "
               f"{cx['new_messages']} new messages "
               f"({cx['files_scanned']} files scanned)")
-        gm = capture_gemini_sessions()
+        gm = _step("Gemini:", capture_gemini_sessions, empty)
         print(f"Gemini:      {gm['new_sessions']} new sessions, "
               f"{gm['new_messages']} new messages "
               f"({gm['files_scanned']} files scanned)")

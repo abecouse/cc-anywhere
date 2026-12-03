@@ -238,7 +238,9 @@ def get_db(db_path: Path = None) -> sqlite3.Connection:
         path = DB_PATH
     else:
         path = db_path
-    db = sqlite3.connect(str(path))
+    # Hooks from several sessions can capture at once; wait for the write
+    # lock instead of failing after sqlite's 5s default.
+    db = sqlite3.connect(str(path), timeout=60)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")
     db.executescript(SCHEMA_SQL)
@@ -483,7 +485,7 @@ def capture_sessions(db: sqlite3.Connection = None,
             # Read new content from offset
             parent_uuid = None
             try:
-                with open(conv_file, "r", encoding="utf-8") as f:
+                with open(conv_file, "r", encoding="utf-8", errors="replace") as f:
                     f.seek(last_offset)
                     line_number = _line_number_at_offset(conv_file, last_offset)
                     while True:
@@ -654,6 +656,21 @@ def _codex_session_id_from_filename(path: Path) -> str:
     return match.group(1) if match else path.stem
 
 
+def _codex_source(source):
+    """Normalize Codex session_meta.source to a string.
+
+    Older Codex writes a plain string ("cli", "exec", "vscode"). Newer Codex
+    writes a dict for sessions it spawned itself, e.g.
+    {"subagent": {"other": "guardian"}}; store that as JSON rather than
+    crashing the sqlite bind.
+    """
+    if not source:
+        return None
+    if isinstance(source, str):
+        return source
+    return json.dumps(source, sort_keys=True)
+
+
 def _maybe_backfill_metadata(db, session_id, originator, source, version):
     """COALESCE-update Codex client metadata on an existing session row.
 
@@ -769,7 +786,7 @@ def capture_codex_sessions(db: sqlite3.Connection = None,
                         if not client_originator:
                             client_originator = meta.get("originator") or None
                         if not client_source:
-                            client_source = meta.get("source") or None
+                            client_source = _codex_source(meta.get("source"))
                         if not client_version:
                             client_version = meta.get("cli_version") or None
                         break
@@ -832,7 +849,7 @@ def capture_codex_sessions(db: sqlite3.Connection = None,
                                      client_version)
 
         try:
-            with open(conv_file, "r", encoding="utf-8") as f:
+            with open(conv_file, "r", encoding="utf-8", errors="replace") as f:
                 f.seek(last_offset)
                 line_number = _line_number_at_offset(conv_file, last_offset)
                 while True:
@@ -865,7 +882,7 @@ def capture_codex_sessions(db: sqlite3.Connection = None,
                         if not client_originator:
                             client_originator = payload.get("originator") or None
                         if not client_source:
-                            client_source = payload.get("source") or None
+                            client_source = _codex_source(payload.get("source"))
                         if not client_version:
                             client_version = payload.get("cli_version") or None
                         _ensure_session(ts)
@@ -1081,7 +1098,7 @@ def capture_gemini_sessions(db: sqlite3.Connection = None,
                 pass
 
             try:
-                with open(conv_file, "r", encoding="utf-8") as f:
+                with open(conv_file, "r", encoding="utf-8", errors="replace") as f:
                     f.seek(last_offset)
                     line_number = _line_number_at_offset(conv_file, last_offset)
                     while True:
@@ -1492,7 +1509,7 @@ def _backfill_claude_file(db, conv_file: Path) -> int:
     updated = 0
     source_path = str(conv_file)
     try:
-        with open(conv_file, "r", encoding="utf-8") as f:
+        with open(conv_file, "r", encoding="utf-8", errors="replace") as f:
             line_number = 1
             while True:
                 byte_start = f.tell()
@@ -1550,7 +1567,7 @@ def _backfill_codex_file(db, conv_file: Path) -> int:
     updated = 0
     source_path = str(conv_file)
     try:
-        with open(conv_file, "r", encoding="utf-8") as f:
+        with open(conv_file, "r", encoding="utf-8", errors="replace") as f:
             line_number = 1
             while True:
                 byte_start = f.tell()

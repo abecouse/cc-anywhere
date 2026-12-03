@@ -751,3 +751,13 @@ class TestEdgeCases:
 
         rows = tmp_db.execute("SELECT timestamp FROM messages").fetchall()
         assert rows[0]["timestamp"] == "2024-01-01T00:00:00"
+
+
+class TestCodexSource:
+    def test_dict_source_is_stored_as_json(self):
+        from cc_anywhere.sqlite_capture import _codex_source
+
+        assert _codex_source("cli") == "cli"
+        assert _codex_source(None) is None
+        assert _codex_source({"subagent": {"other": "guardian"}}) == \
+            '{"subagent": {"other": "guardian"}}'

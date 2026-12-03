@@ -4,6 +4,37 @@ All notable changes to `cc-anywhere` are documented here.
 
 ---
 
+## [1.3.2] — 2026-12-02
+
+### Fix: `--capture` no longer aborts entirely on one bad transcript
+
+Reported by a user whose Codex subagent sessions write a dict-valued
+`session_meta.source` (e.g. `{"subagent": {"other": "guardian"}}`) instead of
+the usual string. sqlite3 can't bind a dict, so Codex capture raised
+`InterfaceError: Error binding parameter 7` and aborted — silently, since the
+Stop hook runs `--capture` in the background. No Codex sessions were stored
+until this was fixed.
+
+- **Dict-valued Codex `source` is now stored as JSON** instead of crashing
+  the insert.
+- **Claude Code, Codex, and Gemini capture now run independently** — a
+  failure in one provider is reported on stderr and no longer stops the
+  others from capturing.
+- **Transcripts are read with `errors="replace"`**, so one bad byte in a
+  JSONL file can't crash capture either.
+- **The sqlite connection waits up to 60s for the write lock** instead of
+  failing immediately when another capture (or the Stop hook, firing on a
+  concurrent session) is already writing.
+- **`--capture` now takes a file lock** so a burst of fast turns across
+  several active sessions doesn't pile up N concurrent capture processes all
+  fighting over the same database — the losing process just skips and the
+  next capture catches up.
+
+If you hit the `InterfaceError` crash, upgrade and re-run
+`cc-anywhere --capture`: `pip install --upgrade cc-anywhere`.
+
+---
+
 ## [1.3.1] — 2026-06-12
 
 ### Fix: runs on Python 3.8 / 3.9 again

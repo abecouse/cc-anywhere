@@ -433,6 +433,22 @@ class TestClientMetadata:
         assert row["client_source"] == "exec"
         assert row["client_version"] == "0.118.0"
 
+    def test_dict_valued_source_does_not_crash_capture(self, tmp_db, tmp_path):
+        """Newer Codex writes a dict source for sessions it spawns itself,
+        e.g. {"subagent": {"other": "guardian"}}. sqlite3 can't bind a dict,
+        so this used to raise InterfaceError and abort Codex capture
+        entirely (GitHub issue #2). It must be stored as JSON instead."""
+        sid = self._setup(
+            tmp_db, tmp_path, "codex-tui",
+            {"subagent": {"other": "guardian"}}, "0.118.0",
+            file_suffix="4",
+        )
+        row = tmp_db.execute(
+            "SELECT client_source FROM sessions WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+        assert row["client_source"] == '{"subagent": {"other": "guardian"}}'
+
     def test_missing_metadata_fields_stay_null(self, tmp_db, tmp_path):
         """A rollout whose session_meta omits the metadata keys (older Codex
         format, or a partial payload) leaves the columns NULL — never crashes
